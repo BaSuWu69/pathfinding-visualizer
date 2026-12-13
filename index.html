@@ -1,0 +1,382 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Pathfinding Visualizer — BFS · DFS · Dijkstra · A*</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=Space+Grotesk:wght@400;500;700&family=JetBrains+Mono:wght@400;600&display=swap" rel="stylesheet">
+<style>
+  :root{
+    --bg:#0b0d12; --panel:#12151d; --line:#1f2430; --text:#e7e9ee; --muted:#8a91a3;
+    --accent:#7c9cff; --start:#3ddc97; --end:#ff5d73; --wall:#e7e9ee; --weight:#c58b3a;
+    --visited:#2b3a6b; --frontier:#7c9cff; --path:#ffd166;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  body{background:var(--bg);color:var(--text);font-family:"Space Grotesk",system-ui,sans-serif;min-height:100vh;display:flex;flex-direction:column}
+  header{padding:20px 28px 12px;display:flex;align-items:baseline;gap:16px;flex-wrap:wrap}
+  h1{font-size:22px;font-weight:700;letter-spacing:-.02em}
+  h1 span{color:var(--accent)}
+  .sub{color:var(--muted);font-size:14px}
+  .bar{display:flex;flex-wrap:wrap;gap:10px;align-items:center;padding:12px 28px;border-top:1px solid var(--line);border-bottom:1px solid var(--line);background:var(--panel)}
+  .group{display:flex;gap:6px;align-items:center}
+  .group label{font-size:12px;color:var(--muted);text-transform:uppercase;letter-spacing:.08em;margin-right:4px}
+  select,button,input[type=range]{font-family:inherit}
+  select,button{background:#1a1f2b;color:var(--text);border:1px solid var(--line);border-radius:8px;padding:8px 12px;font-size:14px;cursor:pointer}
+  select:hover,button:hover{border-color:#3a4257}
+  button.primary{background:var(--accent);color:#0b0d12;border-color:var(--accent);font-weight:700}
+  button.primary:disabled{opacity:.5;cursor:not-allowed}
+  button.tool.active{border-color:var(--accent);color:var(--accent)}
+  .sep{width:1px;height:28px;background:var(--line);margin:0 6px}
+  main{flex:1;display:grid;grid-template-columns:1fr 280px;gap:0}
+  #wrap{padding:18px 28px;display:flex;justify-content:center;align-items:flex-start}
+  #grid{display:grid;user-select:none;border:1px solid var(--line);border-radius:6px;overflow:hidden;touch-action:none}
+  .cell{width:var(--cs);height:var(--cs);border-right:1px solid #161a23;border-bottom:1px solid #161a23;background:var(--bg);transition:background-color .25s}
+  .cell.wall{background:var(--wall);animation:pop .18s ease-out}
+  .cell.weight{background:var(--weight);box-shadow:inset 0 0 0 3px #0b0d12}
+  .cell.visited{background:var(--visited);animation:visit .45s ease-out}
+  .cell.weight.visited{background:#6b4f2b}
+  .cell.frontier{background:var(--frontier)}
+  .cell.path{background:var(--path);animation:pathpop .3s ease-out}
+  .cell.start{background:var(--start)!important;border-radius:4px}
+  .cell.end{background:var(--end)!important;border-radius:4px}
+  @keyframes pop{from{transform:scale(.4)}to{transform:scale(1)}}
+  @keyframes visit{0%{background:#7c9cff;transform:scale(.5);border-radius:50%}60%{background:#4a62b8}100%{background:var(--visited)}}
+  @keyframes pathpop{0%{transform:scale(.6)}70%{transform:scale(1.15)}100%{transform:scale(1)}}
+  aside{border-left:1px solid var(--line);padding:18px 20px;background:var(--panel);display:flex;flex-direction:column;gap:18px}
+  aside h3{font-size:12px;text-transform:uppercase;letter-spacing:.1em;color:var(--muted);margin-bottom:8px}
+  .stat{display:flex;justify-content:space-between;font-family:"JetBrains Mono",monospace;font-size:14px;padding:6px 0;border-bottom:1px dashed var(--line)}
+  .stat b{color:var(--accent)}
+  .legend div{display:flex;align-items:center;gap:10px;font-size:13px;margin:6px 0;color:#c8ccd6}
+  .sw{width:16px;height:16px;border-radius:3px}
+  .info{font-size:13px;line-height:1.55;color:#c8ccd6}
+  .info code{font-family:"JetBrains Mono",monospace;background:#1a1f2b;padding:1px 5px;border-radius:4px;font-size:12px}
+  .tag{display:inline-block;font-size:11px;padding:2px 8px;border-radius:99px;margin:2px 4px 2px 0;border:1px solid var(--line)}
+  .tag.ok{color:var(--start);border-color:#245c45}.tag.no{color:var(--end);border-color:#5c2430}
+  table{width:100%;font-family:"JetBrains Mono",monospace;font-size:12px;border-collapse:collapse}
+  td,th{padding:5px 4px;text-align:right;border-bottom:1px solid var(--line)}
+  td:first-child,th:first-child{text-align:left}
+  th{color:var(--muted);font-weight:400}
+  footer{padding:10px 28px;color:var(--muted);font-size:12px;border-top:1px solid var(--line)}
+  @media (max-width:900px){main{grid-template-columns:1fr}aside{border-left:none;border-top:1px solid var(--line)}}
+</style>
+</head>
+<body>
+<header>
+  <h1>Pathfinding <span>Visualizer</span></h1>
+  <p class="sub">Draw walls, drop weights, drag the start/end, and watch graph search algorithms think.</p>
+</header>
+
+<div class="bar">
+  <div class="group"><label>Algorithm</label>
+    <select id="algo">
+      <option value="astar">A* Search</option>
+      <option value="dijkstra">Dijkstra</option>
+      <option value="bfs">Breadth-First Search</option>
+      <option value="dfs">Depth-First Search</option>
+      <option value="greedy">Greedy Best-First</option>
+    </select>
+  </div>
+  <button class="primary" id="run">▶ Visualize</button>
+  <div class="sep"></div>
+  <div class="group"><label>Draw</label>
+    <button class="tool active" data-tool="wall">Wall</button>
+    <button class="tool" data-tool="weight">Weight ×5</button>
+    <button class="tool" data-tool="erase">Erase</button>
+  </div>
+  <div class="sep"></div>
+  <div class="group"><label>Maze</label>
+    <select id="maze">
+      <option value="">Generate…</option>
+      <option value="dfs">Recursive Backtracker</option>
+      <option value="division">Recursive Division</option>
+      <option value="random">Random Scatter</option>
+      <option value="weights">Random Weights</option>
+    </select>
+  </div>
+  <div class="sep"></div>
+  <div class="group"><label>Speed</label><input type="range" id="speed" min="1" max="100" value="80"></div>
+  <button id="clearPath">Clear Path</button>
+  <button id="clearAll">Reset Board</button>
+  <button id="compare">Compare All</button>
+</div>
+
+<main>
+  <div id="wrap"><div id="grid"></div></div>
+  <aside>
+    <section>
+      <h3>Run Stats</h3>
+      <div class="stat"><span>Nodes visited</span><b id="sVisited">—</b></div>
+      <div class="stat"><span>Path length</span><b id="sLen">—</b></div>
+      <div class="stat"><span>Path cost</span><b id="sCost">—</b></div>
+      <div class="stat"><span>Compute time</span><b id="sTime">—</b></div>
+    </section>
+    <section>
+      <h3>About this algorithm</h3>
+      <div class="info" id="about"></div>
+    </section>
+    <section id="cmpBox" style="display:none">
+      <h3>Comparison (same board)</h3>
+      <table id="cmp"></table>
+    </section>
+    <section class="legend">
+      <h3>Legend</h3>
+      <div><span class="sw" style="background:var(--start)"></span>Start (drag me)</div>
+      <div><span class="sw" style="background:var(--end)"></span>Target (drag me)</div>
+      <div><span class="sw" style="background:var(--wall)"></span>Wall</div>
+      <div><span class="sw" style="background:var(--weight)"></span>Weight (cost 5)</div>
+      <div><span class="sw" style="background:var(--visited)"></span>Visited</div>
+      <div><span class="sw" style="background:var(--path)"></span>Final path</div>
+    </section>
+  </aside>
+</main>
+<footer>Built with vanilla JavaScript · Grid graph, 4-directional movement · Weighted cells cost 5, normal cells cost 1</footer>
+
+<script>
+/* ---------------- Grid model ---------------- */
+const gridEl = document.getElementById('grid');
+let ROWS, COLS, cells = [], grid = [];
+let start, end;
+let tool = 'wall', mouseDown = false, dragging = null, running = false;
+const WEIGHT = 5;
+
+const ABOUT = {
+  astar:   {t:'Uses <code>g(n) + h(n)</code> where h is the Manhattan distance to the target. Explores toward the goal first.', w:true, s:true},
+  dijkstra:{t:'Expands the cheapest known node first using a min-heap priority queue. The classic shortest-path algorithm.', w:true, s:true},
+  bfs:     {t:'Explores level by level with a FIFO queue. Ignores weights, so it finds the path with the fewest steps.', w:false, s:true},
+  dfs:     {t:'Goes as deep as possible with a stack before backtracking. Fast to write, but paths are usually long and winding.', w:false, s:false},
+  greedy:  {t:'Always expands the node that looks closest to the target by <code>h(n)</code> alone. Fast, but not guaranteed shortest.', w:true, s:false},
+};
+function renderAbout(){
+  const a = ABOUT[algoSel.value];
+  document.getElementById('about').innerHTML = a.t + '<br><br>' +
+    `<span class="tag ${a.w?'ok':'no'}">${a.w?'Weighted':'Unweighted'}</span>` +
+    `<span class="tag ${a.s?'ok':'no'}">${a.s?'Guarantees shortest path':'No shortest-path guarantee'}</span>`;
+}
+
+function build(){
+  const wrapW = document.getElementById('wrap').clientWidth - 56;
+  const cs = window.innerWidth < 600 ? 18 : 24;
+  COLS = Math.max(15, Math.floor(wrapW / cs)); if (COLS % 2 === 0) COLS--;
+  ROWS = Math.max(11, Math.floor((window.innerHeight - 230) / cs)); if (ROWS % 2 === 0) ROWS--;
+  gridEl.style.setProperty('--cs', cs + 'px');
+  gridEl.style.gridTemplateColumns = `repeat(${COLS}, ${cs}px)`;
+  gridEl.innerHTML = ''; cells = []; grid = [];
+  for (let r = 0; r < ROWS; r++){
+    grid.push([]); cells.push([]);
+    for (let c = 0; c < COLS; c++){
+      const d = document.createElement('div'); d.className = 'cell'; d.dataset.r = r; d.dataset.c = c;
+      gridEl.appendChild(d); cells[r].push(d); grid[r].push({wall:false, weight:1});
+    }
+  }
+  start = {r: Math.floor(ROWS/2), c: Math.floor(COLS/5)};
+  end   = {r: Math.floor(ROWS/2), c: COLS - 1 - Math.floor(COLS/5)};
+  paintEnds();
+}
+function paintEnds(){
+  document.querySelectorAll('.start,.end').forEach(e => e.classList.remove('start','end'));
+  cells[start.r][start.c].classList.add('start');
+  cells[end.r][end.c].classList.add('end');
+}
+const same = (a,b) => a.r === b.r && a.c === b.c;
+const isEnd = (r,c) => (r===start.r&&c===start.c)||(r===end.r&&c===end.c);
+
+function setCell(r,c,type){
+  if (isEnd(r,c)) return;
+  const g = grid[r][c], el = cells[r][c];
+  if (type === 'wall'){ g.wall = true; g.weight = 1; el.classList.add('wall'); el.classList.remove('weight'); }
+  else if (type === 'weight'){ g.wall = false; g.weight = WEIGHT; el.classList.add('weight'); el.classList.remove('wall'); }
+  else { g.wall = false; g.weight = 1; el.classList.remove('wall','weight'); }
+}
+
+/* ---------------- Mouse / touch ---------------- */
+function cellFromEvent(e){
+  const t = e.touches ? e.touches[0] : e;
+  const el = document.elementFromPoint(t.clientX, t.clientY);
+  return el && el.classList.contains('cell') ? {r:+el.dataset.r, c:+el.dataset.c} : null;
+}
+function down(e){
+  if (running) return;
+  const p = cellFromEvent(e); if (!p) return; e.preventDefault();
+  mouseDown = true;
+  if (same(p,start)) dragging = 'start';
+  else if (same(p,end)) dragging = 'end';
+  else { clearPath(); setCell(p.r,p.c, tool==='wall' && grid[p.r][p.c].wall ? 'erase' : tool); }
+}
+function move(e){
+  if (!mouseDown || running) return;
+  const p = cellFromEvent(e); if (!p) return; e.preventDefault();
+  if (dragging){
+    if (grid[p.r][p.c].wall || isEnd(p.r,p.c)) return;
+    if (dragging==='start') start = p; else end = p;
+    paintEnds();
+    if (hasRun) instantRun();
+  } else if (!isEnd(p.r,p.c)) setCell(p.r,p.c,tool);
+}
+function up(){ mouseDown = false; dragging = null; }
+gridEl.addEventListener('mousedown', down); window.addEventListener('mousemove', move); window.addEventListener('mouseup', up);
+gridEl.addEventListener('touchstart', down, {passive:false}); window.addEventListener('touchmove', move, {passive:false}); window.addEventListener('touchend', up);
+
+/* ---------------- Min-heap priority queue ---------------- */
+class MinHeap{
+  constructor(){ this.a = []; }
+  get size(){ return this.a.length; }
+  push(item, pri, tie=0){ this.a.push({item,pri,tie}); this._up(this.a.length-1); }
+  pop(){ const a=this.a, top=a[0], last=a.pop(); if (a.length){ a[0]=last; this._down(0);} return top.item; }
+  _less(i,j){ const A=this.a[i],B=this.a[j]; return A.pri<B.pri || (A.pri===B.pri && A.tie<B.tie); }
+  _up(i){ while(i>0){ const p=(i-1)>>1; if(!this._less(i,p)) break; [this.a[i],this.a[p]]=[this.a[p],this.a[i]]; i=p; } }
+  _down(i){ const n=this.a.length; for(;;){ let m=i,l=2*i+1,r=l+1; if(l<n&&this._less(l,m)) m=l; if(r<n&&this._less(r,m)) m=r; if(m===i) break; [this.a[i],this.a[m]]=[this.a[m],this.a[i]]; i=m; } }
+}
+
+/* ---------------- Algorithms (pure: return visit order + path) ---------------- */
+const DIRS = [[-1,0],[0,1],[1,0],[0,-1]];
+const key = (r,c) => r*COLS + c;
+function neighbors(r,c){
+  const out = [];
+  for (const [dr,dc] of DIRS){ const nr=r+dr, nc=c+dc;
+    if (nr>=0&&nr<ROWS&&nc>=0&&nc<COLS&&!grid[nr][nc].wall) out.push([nr,nc]); }
+  return out;
+}
+const manhattan = (r,c) => Math.abs(r-end.r) + Math.abs(c-end.c);
+
+function search(kind){
+  const order = [], prev = new Map(), S = key(start.r,start.c), E = key(end.r,end.c);
+  const seen = new Set();
+  if (kind === 'bfs'){
+    const q = [[start.r,start.c]]; let h = 0; seen.add(S);
+    while (h < q.length){ const [r,c] = q[h++]; order.push([r,c]); if (key(r,c)===E) break;
+      for (const [nr,nc] of neighbors(r,c)){ const k=key(nr,nc); if(!seen.has(k)){ seen.add(k); prev.set(k,key(r,c)); q.push([nr,nc]); } } }
+  } else if (kind === 'dfs'){
+    const st = [[start.r,start.c]];
+    while (st.length){ const [r,c] = st.pop(); const k=key(r,c); if (seen.has(k)) continue; seen.add(k); order.push([r,c]); if (k===E) break;
+      for (const [nr,nc] of [...neighbors(r,c)].reverse()){ const nk=key(nr,nc); if(!seen.has(nk)){ prev.set(nk,k); st.push([nr,nc]); } } }
+  } else {
+    const dist = new Map([[S,0]]), pq = new MinHeap(); let tick = 0;
+    const h = (r,c) => kind==='dijkstra' ? 0 : manhattan(r,c);
+    pq.push([start.r,start.c], h(start.r,start.c), tick++);
+    while (pq.size){ const [r,c] = pq.pop(); const k=key(r,c); if (seen.has(k)) continue; seen.add(k); order.push([r,c]); if (k===E) break;
+      for (const [nr,nc] of neighbors(r,c)){ const nk=key(nr,nc); if (seen.has(nk)) continue;
+        const g = dist.get(k) + grid[nr][nc].weight;
+        if (kind==='greedy'){ if(!dist.has(nk)){ dist.set(nk,g); prev.set(nk,k); pq.push([nr,nc], h(nr,nc), tick++); } }
+        else if (!dist.has(nk) || g < dist.get(nk)){ dist.set(nk,g); prev.set(nk,k); pq.push([nr,nc], g + h(nr,nc), tick++); } } }
+  }
+  const path = [];
+  if (seen.has(E)){ let k = E; while (k !== undefined){ path.push([Math.floor(k/COLS), k%COLS]); if (k===S) break; k = prev.get(k); } path.reverse(); }
+  const cost = path.slice(1).reduce((s,[r,c]) => s + grid[r][c].weight, 0);
+  return {order, path, cost};
+}
+
+/* ---------------- Animation ---------------- */
+let hasRun = false, timers = [];
+function clearPath(){
+  timers.forEach(clearTimeout); timers = [];
+  document.querySelectorAll('.visited,.path').forEach(e => e.classList.remove('visited','path'));
+}
+function stats(res, ms){
+  document.getElementById('sVisited').textContent = res.order.length;
+  document.getElementById('sLen').textContent = res.path.length ? res.path.length - 1 : 'no path';
+  document.getElementById('sCost').textContent = res.path.length ? res.cost : '—';
+  document.getElementById('sTime').textContent = ms.toFixed(2) + ' ms';
+}
+function instantRun(){
+  clearPath();
+  const t0 = performance.now(), res = search(algoSel.value), ms = performance.now() - t0;
+  res.order.forEach(([r,c]) => { const el=cells[r][c]; el.style.animation='none'; el.classList.add('visited'); });
+  res.path.forEach(([r,c]) => { const el=cells[r][c]; el.style.animation='none'; el.classList.add('path'); });
+  requestAnimationFrame(() => document.querySelectorAll('.cell').forEach(e => e.style.animation=''));
+  stats(res, ms);
+}
+function run(){
+  if (running) return;
+  clearPath(); running = true; runBtn.disabled = true;
+  const t0 = performance.now(), res = search(algoSel.value), ms = performance.now() - t0;
+  const sp = +document.getElementById('speed').value;
+  const delay = Math.max(0, 40 - sp * 0.4), batch = sp > 90 ? 4 : 1;
+  res.order.forEach(([r,c], i) => timers.push(setTimeout(() => cells[r][c].classList.add('visited'), Math.floor(i / batch) * delay)));
+  const base = Math.floor(res.order.length / batch) * delay + 120;
+  res.path.forEach(([r,c], i) => timers.push(setTimeout(() => cells[r][c].classList.add('path'), base + i * 28)));
+  timers.push(setTimeout(() => { running = false; runBtn.disabled = false; hasRun = true; stats(res, ms); }, base + res.path.length * 28 + 50));
+}
+
+/* ---------------- Maze generation ---------------- */
+function resetWalls(){ for (let r=0;r<ROWS;r++) for (let c=0;c<COLS;c++) setCell(r,c,'erase'); }
+function fillWalls(){ for (let r=0;r<ROWS;r++) for (let c=0;c<COLS;c++) setCell(r,c,'wall'); }
+function mazeBacktracker(){
+  fillWalls();
+  const vis = new Set(), st = [[1,1]]; vis.add(key(1,1)); setCell(1,1,'erase');
+  while (st.length){
+    const [r,c] = st[st.length-1];
+    const opts = [[-2,0],[0,2],[2,0],[0,-2]].map(([dr,dc]) => [r+dr,c+dc,r+dr/2,c+dc/2])
+      .filter(([nr,nc]) => nr>0&&nr<ROWS-1&&nc>0&&nc<COLS-1&&!vis.has(key(nr,nc)));
+    if (!opts.length){ st.pop(); continue; }
+    const [nr,nc,wr,wc] = opts[Math.floor(Math.random()*opts.length)];
+    setCell(wr,wc,'erase'); setCell(nr,nc,'erase'); vis.add(key(nr,nc)); st.push([nr,nc]);
+  }
+  carveEnds();
+}
+function mazeDivision(){
+  resetWalls();
+  for (let r=0;r<ROWS;r++){ setCell(r,0,'wall'); setCell(r,COLS-1,'wall'); }
+  for (let c=0;c<COLS;c++){ setCell(0,c,'wall'); setCell(ROWS-1,c,'wall'); }
+  const rnd = (a,b) => a + Math.floor(Math.random() * (b - a + 1));
+  (function divide(r0,r1,c0,c1){
+    const h = r1 - r0, w = c1 - c0; if (h < 2 || w < 2) return;
+    const horizontal = h > w ? true : w > h ? false : Math.random() < .5;
+    if (horizontal){
+      const wr = rnd(r0/2 + .5, r1/2 - .5) * 2;  // even row
+      const gap = rnd((c0-1)/2, (c1-1)/2) * 2 + 1; // odd col
+      if (wr <= r0 || wr >= r1) return;
+      for (let c=c0;c<=c1;c++) if (c!==gap) setCell(wr,c,'wall');
+      divide(r0,wr-1,c0,c1); divide(wr+1,r1,c0,c1);
+    } else {
+      const wc = rnd(c0/2 + .5, c1/2 - .5) * 2;
+      const gap = rnd((r0-1)/2, (r1-1)/2) * 2 + 1;
+      if (wc <= c0 || wc >= c1) return;
+      for (let r=r0;r<=r1;r++) if (r!==gap) setCell(r,wc,'wall');
+      divide(r0,r1,c0,wc-1); divide(r0,r1,wc+1,c1);
+    }
+  })(1, ROWS-2, 1, COLS-2);
+  carveEnds();
+}
+function carveEnds(){
+  // make sure start and end sit on open cells (snap to nearest odd cell)
+  const snap = p => ({ r: Math.min(ROWS-2, p.r % 2 ? p.r : p.r + 1), c: Math.min(COLS-2, p.c % 2 ? p.c : p.c + 1) });
+  start = snap(start); end = snap(end);
+  grid[start.r][start.c].wall = false; cells[start.r][start.c].classList.remove('wall','weight');
+  grid[end.r][end.c].wall = false; cells[end.r][end.c].classList.remove('wall','weight');
+  paintEnds();
+}
+
+/* ---------------- Compare all ---------------- */
+function compareAll(){
+  const rows = ['astar','dijkstra','bfs','dfs','greedy'].map(a => {
+    const t0 = performance.now(), r = search(a), ms = performance.now() - t0;
+    return `<tr><td>${a==='astar'?'A*':a[0].toUpperCase()+a.slice(1)}</td><td>${r.order.length}</td><td>${r.path.length?r.path.length-1:'—'}</td><td>${r.path.length?r.cost:'—'}</td><td>${ms.toFixed(2)}</td></tr>`;
+  }).join('');
+  document.getElementById('cmp').innerHTML = '<tr><th>Algo</th><th>Visited</th><th>Len</th><th>Cost</th><th>ms</th></tr>' + rows;
+  document.getElementById('cmpBox').style.display = '';
+}
+
+/* ---------------- Wire up ---------------- */
+const algoSel = document.getElementById('algo'), runBtn = document.getElementById('run');
+algoSel.onchange = () => { renderAbout(); if (hasRun && !running) instantRun(); };
+runBtn.onclick = run;
+document.querySelectorAll('.tool').forEach(b => b.onclick = () => {
+  document.querySelectorAll('.tool').forEach(x => x.classList.remove('active')); b.classList.add('active'); tool = b.dataset.tool; });
+document.getElementById('clearPath').onclick = () => { if(!running){ clearPath(); hasRun=false; } };
+document.getElementById('clearAll').onclick = () => { if(!running){ clearPath(); hasRun=false; resetWalls(); } };
+document.getElementById('compare').onclick = () => { if(!running) compareAll(); };
+document.getElementById('maze').onchange = e => {
+  if (running) return; clearPath(); hasRun = false;
+  const v = e.target.value;
+  if (v==='dfs') mazeBacktracker();
+  else if (v==='division') mazeDivision();
+  else if (v==='random'){ resetWalls(); for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) if(Math.random()<.28) setCell(r,c,'wall'); }
+  else if (v==='weights'){ for(let r=0;r<ROWS;r++) for(let c=0;c<COLS;c++) if(!grid[r][c].wall && Math.random()<.3) setCell(r,c,'weight'); }
+  e.target.value = '';
+};
+let rt; window.addEventListener('resize', () => { clearTimeout(rt); rt = setTimeout(() => { if(!running){ hasRun=false; build(); } }, 250); });
+build(); renderAbout();
+</script>
+</body>
+</html>
